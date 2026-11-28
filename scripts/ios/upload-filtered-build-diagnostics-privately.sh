@@ -101,6 +101,15 @@ fi
 shard_suffix="${MATRIX_SHARD:-single}"
 release_tag="ios-build-diagnostics-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-${shard_suffix}"
 files=("$diagnostics")
+archive_items=()
+for item in xcodebuild.log xcodegen.log xcode-test.log test-selection.txt test-summary.json ios-ui-tests.xcresult; do
+  if [[ -e "$RUNNER_TEMP/$item" ]]; then archive_items+=("$item"); fi
+done
+if [[ "${#archive_items[@]}" -gt 0 ]]; then
+  archive="$RUNNER_TEMP/ios-failure.zip"
+  (cd "$RUNNER_TEMP" && /usr/bin/zip -q -r "$archive" "${archive_items[@]}")
+  files+=("$archive")
+fi
 for contract_log in "$RUNNER_TEMP"/contract-*.log; do
   [[ -f "$contract_log" ]] && files+=("$contract_log")
 done
@@ -109,9 +118,9 @@ if ! gh release create "$release_tag" "${files[@]}" \
   --target "$(git -C "$GITHUB_WORKSPACE/private-source" rev-parse HEAD)" \
   --latest=false \
   --title "Private iOS build diagnostics ${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT} (${shard_suffix})" \
-  --notes "Filtered compiler and XCTest failure details from the private iOS build. Full source and test logs were not uploaded." \
+  --notes "Private Xcode logs and, when available, the original xcresult with XCTest screenshots and attachments." \
   --prerelease >"$RUNNER_TEMP/private-diagnostics-upload.log" 2>&1; then
   echo "::error title=Private diagnostics upload failed::Could not upload filtered diagnostics."
   exit 1
 fi
-echo "Filtered build diagnostics uploaded to a private prerelease."
+echo "Build diagnostics uploaded to a private prerelease."

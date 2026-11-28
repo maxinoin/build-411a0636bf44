@@ -6,7 +6,7 @@ simulator_id=$(xcrun simctl list devices available -j | python3 -c 'import json,
   exit 1
 }
 
-xcodebuild_test_args=(test)
+xcodebuild_test_args=(-resultBundlePath "$RUNNER_TEMP/ios-ui-tests.xcresult")
 test_workers=2
 test_parallel=YES
 case "${TEST_SHARD:-focused}" in
@@ -16,25 +16,8 @@ case "${TEST_SHARD:-focused}" in
       sheets) xcodebuild_test_args+=(-only-testing:KnightRouteSheetUITests/SheetStateVisualTests) ;;
       picker) xcodebuild_test_args+=(-only-testing:KnightRouteSheetUITests/RoutePickerTransitionTests) ;;
       startup) xcodebuild_test_args+=(-only-testing:KnightRouteSheetUITests/StartupTests) ;;
-      map) xcodebuild_test_args+=(-only-testing:KnightRouteSheetUITests/MapInteractionTests) ;;
-      gestures)
-        xcodebuild_test_args+=(-only-testing:KnightRouteSheetUITests/SheetGestureTests
-          -only-testing:KnightRouteSheetUITests/SettingsDismissalTests) ;;
-      ownership-check)
-        xcodebuild_test_args+=(
-          -only-testing:KnightRouteSheetUITests/SheetGestureOwnershipTests/testMapBackdropTapDismissesRoutePicker
-          -only-testing:KnightRouteSheetUITests/SheetGestureOwnershipTests/testRouteArrivalRowLimitIsConfigurable
-          -only-testing:KnightRouteSheetUITests/SheetGestureOwnershipTests/testSelectingStopFromFullRouteSheetSizesToMeasuredContent
-        )
-        test_workers=1
-        test_parallel=NO ;;
-      ownership)
-        xcodebuild_test_args+=(-only-testing:KnightRouteSheetUITests/SheetGestureOwnershipTests)
-        # This focused suite exercises MapKit gestures. Running cloned app
-        # launches in parallel has caused simulator launch-progress timeouts.
-        test_workers=1
-        test_parallel=NO ;;
-      *) echo "::error::Unknown focused test suite"; exit 1 ;;
+      [0-4]) test_workers=1; test_parallel=NO ;;
+  *) echo "::error::Unknown focused test suite"; exit 1 ;;
     esac ;;
   map) xcodebuild_test_args+=(-only-testing:KnightRouteSheetUITests/MapInteractionTests); test_workers=1; test_parallel=NO ;;
   visuals) xcodebuild_test_args+=(-only-testing:KnightRouteSheetUITests/SheetStateVisualTests); test_workers=1; test_parallel=NO ;;
@@ -53,47 +36,78 @@ if [[ "${TEST_SUITE:-full}" == full ]]; then
   test_allowance=600
   test_maximum=600
 fi
-set +e
+script_dir=$(cd "$(dirname "$0")" && pwd)
+SECONDS=0
 echo "Compiling simulator test products."
-xcodebuild build-for-testing \
+if xcodebuild build-for-testing \
   -project "$source_dir/$IOS_SCHEME.xcodeproj" -scheme "$IOS_SCHEME" \
   -configuration Debug -destination "platform=iOS Simulator,id=$simulator_id" \
   -derivedDataPath "$RUNNER_TEMP/ios-derived" \
   -clonedSourcePackagesDirPath "$RUNNER_TEMP/ios-source-packages" \
-  CODE_SIGNING_ALLOWED=NO >"$RUNNER_TEMP/xcode-test.log" 2>&1
-build_status=$?
-if [[ "$build_status" -ne 0 ]]; then exit "$build_status"; fi
-xcodebuild_test_args[0]=test-without-building
-echo "Running tests using compiled simulator products."
-# Full-suite shards run one worker each because the workflow spreads them
-# across five independent Mac runners. The focused ownership suite also uses
-# one local worker because its MapKit gestures are unstable across clones.
-xcodebuild "${xcodebuild_test_args[@]}" \
-  -project "$source_dir/$IOS_SCHEME.xcodeproj" \
-  -scheme "$IOS_SCHEME" \
-  -configuration Debug \
-  -destination "platform=iOS Simulator,id=$simulator_id" \
-  -derivedDataPath "$RUNNER_TEMP/ios-derived" \
-  -clonedSourcePackagesDirPath "$RUNNER_TEMP/ios-source-packages" \
-  -resultBundlePath "$RUNNER_TEMP/ios-ui-tests.xcresult" \
+  CODE_SIGNING_ALLOWED=NO >"$RUNNER_TEMP/xcode-test.log" 2>&1; then
+  echo "Simulator compilation: ${SECONDS}s."
+else
+  echo "::error::Simulator compilation failed. See private diagnostics."
+  exit 1
+fi
+
+# The compiled test descriptor keeps enumeration and testing independent of
+# SwiftPM resolution and the original Xcode project.
+descriptors=("$RUNNER_TEMP"/ios-derived/Build/Products/*.xctestrun)
+if [[ "${#descriptors[@]}" != 1 || ! -f "${descriptors[0]}" ]]; then
+  echo "::error::Expected one compiled simulator test descriptor."
+  exit 1
+fi
+test_command=(xcodebuild test-without-building -xctestrun "${descriptors[0]}"
+  -destination "platform=iOS Simulator,id=$simulator_id")
+expected_count=
+if [[ "${TEST_SHARD:-focused}" != focused ]]; then
+  SECONDS=0
+  "${test_command[@]}" -enumerate-tests -test-enumeration-style flat \
+    -test-enumeration-format json -test-enumeration-output-path "$RUNNER_TEMP/test-inventory.json" \
+    >>"$RUNNER_TEMP/xcode-test.log" 2>&1
+  python3 "$script_dir/plan-ui-shard.py" "$RUNNER_TEMP/test-inventory.json" "$TEST_SHARD" \
+    >"$RUNNER_TEMP/test-selection.txt" 2>>"$RUNNER_TEMP/xcode-test.log"
+  while IFS= read -r selection; do
+    xcodebuild_test_args+=("$selection")
+  done <"$RUNNER_TEMP/test-selection.txt"
+  expected_count=$(wc -l <"$RUNNER_TEMP/test-selection.txt" | tr -d ' ')
+  echo "Test enumeration and assignment: ${SECONDS}s ($expected_count tests)."
+fi
+
+SECONDS=0
+test_status=0
+"${test_command[@]}" "${xcodebuild_test_args[@]}" \
   -parallel-testing-enabled "$test_parallel" \
   -parallel-testing-worker-count "$test_workers" \
   -test-timeouts-enabled YES \
   -default-test-execution-time-allowance "$test_allowance" \
   -maximum-test-execution-time-allowance "$test_maximum" \
   CODE_SIGNING_ALLOWED=NO \
-  >>"$RUNNER_TEMP/xcode-test.log" 2>&1
-test_status=$?
-if [[ -d "$RUNNER_TEMP/ios-ui-tests.xcresult" ]]; then
-  echo "suite_ran=true" >> "$GITHUB_OUTPUT"
-fi
-xcrun simctl spawn "$simulator_id" log show --last 5m --style compact \
-  --predicate 'subsystem == "com.knighteta.app" AND category == "Startup"' >>"$RUNNER_TEMP/xcode-test.log" 2>&1 || true
-set -e
-
-if [ "$test_status" -ne 0 ]; then
+  >>"$RUNNER_TEMP/xcode-test.log" 2>&1 || test_status=$?
+echo "Simulator execution and result collection: ${SECONDS}s."
+if [[ "$test_status" != 0 ]]; then
+  xcrun simctl spawn "$simulator_id" log show --last 5m --style compact \
+    --predicate 'subsystem == "com.knighteta.app" AND category == "Startup"' >>"$RUNNER_TEMP/xcode-test.log" 2>&1 || true
   echo "::error title=Simulator tests failed::The iOS Simulator tests failed (exit $test_status); private test diagnostics were suppressed."
   exit "$test_status"
 fi
 
-echo "The optional iOS Simulator UI test suite passed."
+if [[ -n "$expected_count" ]]; then
+  xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/ios-ui-tests.xcresult" \
+    >"$RUNNER_TEMP/test-summary.json" 2>>"$RUNNER_TEMP/xcode-test.log"
+  if ! python3 - "$RUNNER_TEMP/test-summary.json" "$expected_count" <<'PYTEST'
+import json
+import sys
+with open(sys.argv[1], encoding="utf-8") as stream:
+    summary = json.load(stream)
+expected = int(sys.argv[2])
+sys.exit(0 if summary["totalTestCount"] == expected and summary["passedTests"] == expected else 1)
+PYTEST
+  then
+    echo "::error::The simulator result did not record a pass for every assigned test."
+    exit 1
+  fi
+fi
+
+echo "The iOS Simulator UI test suite passed."
