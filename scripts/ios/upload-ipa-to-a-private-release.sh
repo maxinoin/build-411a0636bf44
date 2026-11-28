@@ -15,8 +15,12 @@ fi
 
 app_variant="${APP_VARIANT:-dev}"
 simulator_test_result="${SIMULATOR_TEST_RESULT:-}"
+allow_dev_fallback="${ALLOW_DEV_IPA_AFTER_SIMULATOR_FAILURE:-false}"
+if [[ "$allow_dev_fallback" != true && -n "${GITHUB_EVENT_PATH:-}" && -f "$GITHUB_EVENT_PATH" ]]; then
+  allow_dev_fallback="$(jq -r ' .inputs.allow_dev_ipa_after_simulator_failure // "false" ' "$GITHUB_EVENT_PATH")"
+fi
 if [[ "$simulator_test_result" != success ]]; then
-  if [[ "$app_variant" != dev || "${ALLOW_DEV_IPA_AFTER_SIMULATOR_FAILURE:-false}" != true ]]; then
+  if [[ "$app_variant" != dev || "$allow_dev_fallback" != true ]]; then
     echo "::error::IPA delivery requires a passing full simulator suite."
     exit 1
   fi
