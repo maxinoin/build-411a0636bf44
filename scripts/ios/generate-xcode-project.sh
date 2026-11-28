@@ -23,18 +23,5 @@ if ! (cd "$source_dir" && xcodegen generate --spec project.yml) \
 fi
 
 mkdir -p "$RUNNER_TEMP/ios-derived" "$RUNNER_TEMP/ios-source-packages"
-set +e
-xcodebuild -resolvePackageDependencies \
-  -project "$source_dir/$IOS_SCHEME.xcodeproj" \
-  -scheme "$IOS_SCHEME" \
-  -clonedSourcePackagesDirPath "$RUNNER_TEMP/ios-source-packages" \
-  >"$RUNNER_TEMP/package-resolution.log" 2>&1
-resolve_status=$?
-set -e
-
-if [ "$resolve_status" -ne 0 ]; then
-  echo "::error title=Dependency resolution failed::Swift package resolution failed; private dependency diagnostics were suppressed."
-  exit "$resolve_status"
-fi
-
-echo "The app's pinned Swift packages resolved successfully."
+# The first build resolves the exact versions in project.yml, using the
+# restored SwiftPM checkout cache when available.

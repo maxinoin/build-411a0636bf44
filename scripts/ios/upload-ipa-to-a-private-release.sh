@@ -14,11 +14,8 @@ if ! destination_private="$(gh api "repos/$PRIVATE_SOURCE_REPOSITORY" --jq '.pri
   exit 1
 fi
 
-test_result="${SIMULATOR_TEST_RESULT:-skipped}"
-test_failed="false"
-if [[ "$test_result" == failure ]]; then test_failed="true"; fi
-if [[ "$test_failed" == "true" && "${ALLOW_FAILED_UI_TESTS_FOR_PRIVATE_CANDIDATE:-false}" != "true" ]]; then
-  echo "::error title=Private candidate blocked::Failed simulator tests require the explicit candidate-build option."
+if [[ "${SIMULATOR_TEST_RESULT:-}" != success ]]; then
+  echo "::error::IPA delivery requires a passing full simulator suite."
   exit 1
 fi
 
@@ -41,17 +38,14 @@ case "$sheet_style" in
   colored-divider-only) style_label="colored divider only" ;;
   *) echo "::error title=Private upload failed::Unknown route sheet style."; exit 1 ;;
 esac
-release_title="${variant_label} unsigned iOS build ${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT} — ${style_label}"
-if [[ "$test_failed" == "true" ]]; then
-  release_title="${release_title} — TESTS FAILED CANDIDATE"
-fi
+release_title="${variant_label} unsigned iOS build ${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT} â€” ${style_label}"
 if ! gh release create "$release_tag" \
   "$RUNNER_TEMP/app-unsigned.ipa" \
   --repo "$PRIVATE_SOURCE_REPOSITORY" \
   --target "$(git -C "$GITHUB_WORKSPACE/private-source" rev-parse HEAD)" \
   --latest=false \
   --title "$release_title" \
-  --notes "Unsigned iPhone IPA built from the selected private revision by the public build broker. App variant: ${variant_label}. ${simulation_note} Route sheet style: ${style_label}. Simulator UI tests for this revision: ${test_result}." \
+  --notes "Unsigned iPhone IPA built from the selected private revision by the public build broker. App variant: ${variant_label}. ${simulation_note} Route sheet style: ${style_label}. Simulator UI tests for this revision: passed." \
   --prerelease >"$RUNNER_TEMP/private-release-upload.log" 2>&1; then
   echo "::error title=Private upload failed::The IPA could not be uploaded to a private release; response details were suppressed."
   exit 1

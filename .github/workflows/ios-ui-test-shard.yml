@@ -24,6 +24,9 @@ on:
       run_contracts:
         type: boolean
         required: true
+      record_test_timings:
+        type: boolean
+        default: false
     secrets:
       private_source_repository:
         required: true
@@ -37,13 +40,6 @@ on:
         required: false
       private_ipa_upload_token:
         required: false
-    outputs:
-      suite_ran:
-        description: Whether this shard produced an xcresult bundle
-        value: ${{ jobs.shard.outputs.suite_ran }}
-      test_outcome:
-        description: XCTest step result for this shard
-        value: ${{ jobs.shard.outputs.test_outcome }}
 
 permissions:
   contents: none
@@ -52,9 +48,6 @@ jobs:
   shard:
     runs-on: macos-26
     timeout-minutes: 55
-    outputs:
-      suite_ran: ${{ steps.simulator-tests.outputs.suite_ran }}
-      test_outcome: ${{ steps.simulator-tests.outcome }}
     env:
       IOS_PROJECT_DIRECTORY: ${{ secrets.ios_project_directory }}
       IOS_SCHEME: ${{ secrets.ios_scheme }}
@@ -101,6 +94,7 @@ jobs:
         run: bash "$RUNNER_TEMP/broker/scripts/ios/check-out-private-source-with-a-read-only-token.sh"
 
       - name: Restore private dependency cache
+        if: inputs.run_ui_tests
         timeout-minutes: 5
         shell: bash
         env:
@@ -108,19 +102,10 @@ jobs:
           PRIVATE_SOURCE_REPOSITORY: ${{ secrets.private_source_repository }}
         run: bash "$RUNNER_TEMP/broker/scripts/ios/dependency-cache.sh" restore
 
-      - name: Generate Xcode project and resolve pinned packages
+      - name: Generate Xcode project
+        if: inputs.run_ui_tests
         shell: bash
-        run: bash "$RUNNER_TEMP/broker/scripts/ios/generate-xcode-project-and-resolve-pinned-packages.sh"
-
-      - name: Save private dependency cache
-        if: inputs.shard == 'map' || inputs.shard == 'focused' || inputs.shard == 'contracts-only'
-        timeout-minutes: 5
-        continue-on-error: true
-        shell: bash
-        env:
-          GH_TOKEN: ${{ inputs.auth_mode == 'app' && steps.upload_app_token.outputs.token || secrets.private_ipa_upload_token }}
-          PRIVATE_SOURCE_REPOSITORY: ${{ secrets.private_source_repository }}
-        run: bash "$RUNNER_TEMP/broker/scripts/ios/dependency-cache.sh" save
+        run: bash "$RUNNER_TEMP/broker/scripts/ios/generate-xcode-project.sh"
 
       - name: Run independent Swift contracts
         id: swift-contracts
@@ -131,7 +116,6 @@ jobs:
       - name: Run iOS Simulator UI test shard
         id: simulator-tests
         if: inputs.run_ui_tests
-        continue-on-error: ${{ inputs.shard != 'focused' }}
         timeout-minutes: 45
         shell: bash
         env:
@@ -139,8 +123,18 @@ jobs:
           TEST_SHARD: ${{ inputs.shard }}
         run: bash "$RUNNER_TEMP/broker/scripts/ios/run-ios-simulator-ui-tests.sh"
 
-      - name: Upload filtered build diagnostics privately
-        if: failure() || steps.simulator-tests.outcome == 'failure'
+      - name: Save test timings privately
+        if: inputs.record_test_timings && steps.simulator-tests.outcome == 'success'
+        continue-on-error: true
+        shell: bash
+        env:
+          GH_TOKEN: ${{ inputs.auth_mode == 'app' && steps.upload_app_token.outputs.token || secrets.private_ipa_upload_token }}
+          PRIVATE_SOURCE_REPOSITORY: ${{ secrets.private_source_repository }}
+          MATRIX_SHARD: ${{ inputs.shard }}
+        run: bash "$RUNNER_TEMP/broker/scripts/ios/upload-test-timings-privately.sh"
+
+      - name: Upload build and test diagnostics privately
+        if: "!cancelled() && failure()"
         shell: bash
         env:
           GH_TOKEN: ${{ inputs.auth_mode == 'app' && steps.upload_app_token.outputs.token || secrets.private_ipa_upload_token }}
@@ -148,3 +142,13 @@ jobs:
           XCRESULT_BUNDLE: ${{ runner.temp }}/ios-ui-tests.xcresult
           MATRIX_SHARD: ${{ inputs.shard }}
         run: bash "$RUNNER_TEMP/broker/scripts/ios/upload-filtered-build-diagnostics-privately.sh"
+
+      - name: Save private dependency cache
+        if: success() && inputs.run_ui_tests && (inputs.shard == '0' || inputs.shard == 'focused')
+        timeout-minutes: 5
+        continue-on-error: true
+        shell: bash
+        env:
+          GH_TOKEN: ${{ inputs.auth_mode == 'app' && steps.upload_app_token.outputs.token || secrets.private_ipa_upload_token }}
+          PRIVATE_SOURCE_REPOSITORY: ${{ secrets.private_source_repository }}
+        run: bash "$RUNNER_TEMP/broker/scripts/ios/dependency-cache.sh" save
