@@ -18,10 +18,15 @@ on:
         type: string
         required: false
       run_ui_tests:
-        description: Run simulator tests. IPA delivery always requires the full suite.
+        description: Run simulator tests. Production IPA delivery requires the full suite; Dev can opt to package after failures.
         type: boolean
         required: false
         default: true
+      allow_dev_ipa_after_simulator_failure:
+        description: Allow Dev IPA packaging after simulator failure or skip; test results remain visible.
+        type: boolean
+        required: false
+        default: false
       deliver_private_ipa:
         description: Upload the unsigned IPA to a private release
         type: boolean
@@ -99,8 +104,10 @@ jobs:
           PRODUCTION_RELEASE_TAG: ${{ inputs.production_release_tag }}
         run: |
           if [[ "${{ inputs.deliver_private_ipa }}" == true && "${{ inputs.run_ui_tests }}" != true ]]; then
-            echo "::error::IPA delivery requires all simulator tests."
-            exit 1
+            if [[ "${{ inputs.app_variant || 'dev' }}" != "dev" || "${{ inputs.allow_dev_ipa_after_simulator_failure }}" != true ]]; then
+              echo "::error::IPA delivery requires simulator tests unless the Dev-only fallback is explicitly enabled."
+              exit 1
+            fi
           fi
           bash "$RUNNER_TEMP/broker/scripts/ios/resolve-queued-revision-for-this-manual-build.sh"
 
@@ -175,7 +182,7 @@ jobs:
   package_ipa:
     name: Package private IPA
     needs: [resolve_queue, full_tests]
-    if: github.ref == 'refs/heads/main' && needs.resolve_queue.outputs.should_build == 'true' && inputs.deliver_private_ipa && needs.full_tests.result == 'success'
+    if: always() && github.ref == 'refs/heads/main' && needs.resolve_queue.outputs.should_build == 'true' && inputs.deliver_private_ipa && (needs.full_tests.result == 'success' || (inputs.app_variant == 'dev' && inputs.allow_dev_ipa_after_simulator_failure && (needs.full_tests.result == 'failure' || (!inputs.run_ui_tests && needs.full_tests.result == 'skipped'))))
     runs-on: macos-26
     timeout-minutes: 55
     env:
