@@ -16,18 +16,27 @@ case "${TEST_SHARD:-focused}" in
       sheets) xcodebuild_test_args+=(-only-testing:KnightRouteSheetUITests/SheetStateVisualTests) ;;
       picker) xcodebuild_test_args+=(-only-testing:KnightRouteSheetUITests/RoutePickerTransitionTests) ;;
       startup) xcodebuild_test_args+=(-only-testing:KnightRouteSheetUITests/StartupTests) ;;
-      [0-4]) test_workers=1; test_parallel=NO ;;
-  *) echo "::error::Unknown focused test suite"; exit 1 ;;
+      map) xcodebuild_test_args+=(-only-testing:KnightRouteSheetUITests/MapInteractionTests) ;;
+      gestures)
+        xcodebuild_test_args+=(-only-testing:KnightRouteSheetUITests/SheetGestureTests
+          -only-testing:KnightRouteSheetUITests/SettingsDismissalTests) ;;
+      ownership-check)
+        xcodebuild_test_args+=(
+          -only-testing:KnightRouteSheetUITests/SheetGestureOwnershipTests/testMapBackdropTapDismissesRoutePicker
+          -only-testing:KnightRouteSheetUITests/SheetGestureOwnershipTests/testRouteArrivalRowLimitIsConfigurable
+          -only-testing:KnightRouteSheetUITests/SheetGestureOwnershipTests/testSelectingStopFromFullRouteSheetSizesToMeasuredContent
+        )
+        test_workers=1
+        test_parallel=NO ;;
+      ownership)
+        xcodebuild_test_args+=(-only-testing:KnightRouteSheetUITests/SheetGestureOwnershipTests)
+        # This focused suite exercises MapKit gestures. Running cloned app
+        # launches in parallel has caused simulator launch-progress timeouts.
+        test_workers=1
+        test_parallel=NO ;;
+      *) echo "::error::Unknown focused test suite"; exit 1 ;;
     esac ;;
-  map) xcodebuild_test_args+=(-only-testing:KnightRouteSheetUITests/MapInteractionTests); test_workers=1; test_parallel=NO ;;
-  visuals) xcodebuild_test_args+=(-only-testing:KnightRouteSheetUITests/SheetStateVisualTests); test_workers=1; test_parallel=NO ;;
-  ownership) xcodebuild_test_args+=(-only-testing:KnightRouteSheetUITests/SheetGestureOwnershipTests); test_workers=1; test_parallel=NO ;;
-  gestures)
-    xcodebuild_test_args+=(-only-testing:KnightRouteSheetUITests/SheetGestureTests
-      -only-testing:KnightRouteSheetUITests/SettingsDismissalTests); test_workers=1; test_parallel=NO ;;
-  startup-picker)
-    xcodebuild_test_args+=(-only-testing:KnightRouteSheetUITests/StartupTests
-      -only-testing:KnightRouteSheetUITests/RoutePickerTransitionTests); test_workers=1; test_parallel=NO ;;
+  [0-4]) test_workers=1; test_parallel=NO ;;
   *) echo "::error::Unknown simulator test shard"; exit 1 ;;
 esac
 test_allowance=180
