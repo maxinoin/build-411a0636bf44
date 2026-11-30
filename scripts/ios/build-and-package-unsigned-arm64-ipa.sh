@@ -11,7 +11,7 @@ case "$app_variant" in
     display_name="KnightRoute Dev"
     default_scenario="multiple"
     developer_preview="YES"
-    api_base_url="http://localhost:8000"
+    api_base_url="https://129-158-208-229.sslip.io"
     ;;
   production)
     build_flavor="production"
