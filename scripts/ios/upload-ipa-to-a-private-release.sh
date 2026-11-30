@@ -7,11 +7,13 @@ if ! command -v gh >/dev/null 2>&1; then
   fi
 fi
 
+
 # Never deliver an IPA to a public repository, even if the secret is misconfigured.
 if ! destination_private="$(gh api "repos/$PRIVATE_SOURCE_REPOSITORY" --jq '.private'   2>"$RUNNER_TEMP/private-visibility-check.log")" || [[ "$destination_private" != "true" ]]; then
   echo "::error title=Private delivery blocked::The destination could not be verified as private."
   exit 1
 fi
+
 
 app_variant="${APP_VARIANT:-dev}"
 simulator_test_result="${SIMULATOR_TEST_RESULT:-}"
@@ -26,11 +28,12 @@ if [[ "$simulator_test_result" != success ]]; then
   fi
 fi
 
+
 release_tag="ios-build-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
 case "$app_variant" in
   dev)
     variant_label="KnightRoute Dev"
-    simulation_note="Developer simulated-bus controls: enabled; the app starts on local sample data and uses localhost if switched to live service."
+    simulation_note="Developer simulated-bus controls: enabled; the app starts on local sample buses; choosing Off connects to the configured live HTTPS service."
     ;;
   production)
     variant_label="KnightRoute Production"
@@ -55,5 +58,6 @@ if ! gh release create "$release_tag"   "$RUNNER_TEMP/app-unsigned.ipa"   --repo
   echo "::error title=Private upload failed::The IPA could not be uploaded to a private release; response details were suppressed."
   exit 1
 fi
+
 
 echo "The unsigned IPA is available in a private prerelease in the private source repository."
