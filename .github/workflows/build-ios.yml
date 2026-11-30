@@ -8,7 +8,7 @@ on:
         type: string
         required: false
       app_variant:
-        description: Dev uses local sample data and simulation controls; Production uses live data with simulation controls disabled.
+        description: Dev starts with local sample buses; Off connects to the live service. Production starts live.
         type: choice
         required: false
         options: [dev, production]
