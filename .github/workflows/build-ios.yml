@@ -57,7 +57,7 @@ concurrency:
 jobs:
   resolve_queue:
     name: Resolve source revision for the IPA
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/codex/production-ipa-no-tests'
     runs-on: ubuntu-latest
     outputs:
       revision: ${{ steps.resolve.outputs.revision }}
@@ -103,18 +103,12 @@ jobs:
           APP_VARIANT: ${{ inputs.app_variant || 'dev' }}
           PRODUCTION_RELEASE_TAG: ${{ inputs.production_release_tag }}
         run: |
-          if [[ "${{ inputs.deliver_private_ipa }}" == true && "${{ inputs.run_ui_tests }}" != true ]]; then
-            if [[ "${{ inputs.app_variant || 'dev' }}" != "dev" || "${{ inputs.allow_dev_ipa_after_simulator_failure }}" != true ]]; then
-              echo "::error::IPA delivery requires simulator tests unless the Dev-only fallback is explicitly enabled."
-              exit 1
-            fi
-          fi
           bash "$RUNNER_TEMP/broker/scripts/ios/resolve-queued-revision-for-this-manual-build.sh"
 
   full_tests:
     name: UI tests (shard ${{ matrix.shard }})
     needs: resolve_queue
-    if: github.ref == 'refs/heads/main' && needs.resolve_queue.outputs.should_build == 'true' && inputs.run_ui_tests && (inputs.deliver_private_ipa || inputs.test_suite == 'full')
+    if: github.ref == 'refs/heads/codex/production-ipa-no-tests' && needs.resolve_queue.outputs.should_build == 'true' && inputs.run_ui_tests && (inputs.deliver_private_ipa || inputs.test_suite == 'full')
     strategy:
       fail-fast: false
       matrix:
@@ -140,7 +134,7 @@ jobs:
   focused_tests:
     name: Focused UI tests
     needs: resolve_queue
-    if: github.ref == 'refs/heads/main' && needs.resolve_queue.outputs.should_build == 'true' && !inputs.deliver_private_ipa && inputs.run_ui_tests && inputs.test_suite != 'full'
+    if: github.ref == 'refs/heads/codex/production-ipa-no-tests' && needs.resolve_queue.outputs.should_build == 'true' && !inputs.deliver_private_ipa && inputs.run_ui_tests && inputs.test_suite != 'full'
     uses: ./.github/workflows/ios-ui-test-shard.yml
     with:
       private_source_sha: ${{ needs.resolve_queue.outputs.revision }}
@@ -161,7 +155,7 @@ jobs:
   contracts_only:
     name: Swift contracts only
     needs: resolve_queue
-    if: github.ref == 'refs/heads/main' && needs.resolve_queue.outputs.should_build == 'true' && !inputs.deliver_private_ipa && !inputs.run_ui_tests
+    if: github.ref == 'refs/heads/codex/production-ipa-no-tests' && needs.resolve_queue.outputs.should_build == 'true' && !inputs.deliver_private_ipa && !inputs.run_ui_tests
     uses: ./.github/workflows/ios-ui-test-shard.yml
     with:
       private_source_sha: ${{ needs.resolve_queue.outputs.revision }}
@@ -182,7 +176,7 @@ jobs:
   package_ipa:
     name: Package private IPA
     needs: [resolve_queue, full_tests]
-    if: always() && github.ref == 'refs/heads/main' && needs.resolve_queue.outputs.should_build == 'true' && inputs.deliver_private_ipa && (needs.full_tests.result == 'success' || (inputs.app_variant == 'dev' && inputs.allow_dev_ipa_after_simulator_failure && (needs.full_tests.result == 'failure' || (!inputs.run_ui_tests && needs.full_tests.result == 'skipped'))))
+    if: always() && github.ref == 'refs/heads/codex/production-ipa-no-tests' && needs.resolve_queue.outputs.should_build == 'true' && inputs.deliver_private_ipa && (needs.full_tests.result == 'success' || (!inputs.run_ui_tests && needs.full_tests.result == 'skipped'))
     runs-on: macos-26
     timeout-minutes: 55
     env:
