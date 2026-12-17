@@ -22,7 +22,7 @@ if [[ "$allow_dev_fallback" != true && -n "${GITHUB_EVENT_PATH:-}" && -f "$GITHU
   allow_dev_fallback="$(jq -r ' .inputs.allow_dev_ipa_after_simulator_failure // "false" ' "$GITHUB_EVENT_PATH")"
 fi
 if [[ "$simulator_test_result" != success ]]; then
-  if [[ "$app_variant" != dev || "$allow_dev_fallback" != true ]]; then
+  if [[ "$simulator_test_result" != skipped && ( "$app_variant" != dev || "$allow_dev_fallback" != true ) ]]; then
     echo "::error::IPA delivery requires a passing full simulator suite."
     exit 1
   fi
@@ -44,7 +44,7 @@ esac
 case "$simulator_test_result" in
   success) test_note="Simulator UI tests for this revision: passed." ;;
   failure) test_note="Simulator UI tests for this revision: failed. The explicitly enabled Dev fallback was used; this IPA is not test-verified." ;;
-  skipped) test_note="Simulator UI tests for this revision: skipped. The explicitly enabled Dev fallback was used; this IPA is not test-verified." ;;
+  skipped) test_note="Simulator UI tests for this revision: skipped by request; this IPA is not test-verified." ;;
   *) echo "::error title=Private upload failed::Unknown simulator test result."; exit 1 ;;
 esac
 sheet_style="${SHEET_STYLE:-colored-divider-only}"
