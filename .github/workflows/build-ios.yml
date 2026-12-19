@@ -183,7 +183,7 @@ jobs:
     name: Package private IPA
     needs: [resolve_queue, full_tests]
     if: always() && github.ref == 'refs/heads/main' && needs.resolve_queue.outputs.should_build == 'true' && inputs.deliver_private_ipa && (needs.full_tests.result == 'success' || (inputs.app_variant == 'dev' && inputs.allow_dev_ipa_after_simulator_failure && (needs.full_tests.result == 'failure' || (!inputs.run_ui_tests && needs.full_tests.result == 'skipped'))))
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 55
     env:
       IOS_PROJECT_DIRECTORY: ${{ secrets.IOS_PROJECT_DIRECTORY }}
